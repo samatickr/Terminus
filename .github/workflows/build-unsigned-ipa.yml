@@ -1,0 +1,48 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build unsigned iOS app
+        run: >-
+          xcodebuild
+          -project Terminus.xcodeproj
+          -scheme Terminus
+          -configuration Release
+          -sdk iphoneos
+          -derivedDataPath "$RUNNER_TEMP/TerminusDerivedData"
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+
+      - name: Package IPA
+        run: |
+          APP_PATH="$RUNNER_TEMP/TerminusDerivedData/Build/Products/Release-iphoneos/Terminus.app"
+          PACKAGE_DIR="$RUNNER_TEMP/ipa-package"
+          IPA_PATH="$RUNNER_TEMP/Terminus-unsigned.ipa"
+
+          test -d "$APP_PATH"
+          mkdir -p "$PACKAGE_DIR/Payload"
+          ditto "$APP_PATH" "$PACKAGE_DIR/Payload/Terminus.app"
+          ditto -c -k --sequesterRsrc --keepParent "$PACKAGE_DIR/Payload" "$IPA_PATH"
+          unzip -Z1 "$IPA_PATH" | grep -q '^Payload/Terminus.app/Info.plist$'
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-unsigned-ipa
+          path: ${{ runner.temp }}/Terminus-unsigned.ipa
+          if-no-files-found: error
